@@ -1,294 +1,399 @@
-# \# B Service Checker
+# B Memory Scanner
 
-# 
+Windows memory scanner for Minecraft Java Edition. Detects known cheat clients, suspicious modules, injected DLLs and manually mapped PE images directly from the running game's process memory.
 
-# Windows tool that checks the system services commonly used to investigate cheating in Minecraft (screenshares). It scans them one by one, shows what each one does, and lets you start, stop or reconfigure them from a single dark, animated window.
+Results are displayed in a modern dark-themed GUI with severity levels, evidence, risk scoring and exportable reports.
 
-# 
+## Features
 
-# \## Installation
+- **Live process scanning** - scans the memory of running Minecraft Java processes (`javaw.exe` / `java.exe`).
+- **Cheat client detection** - identifies known cheat clients using built-in and custom signatures.
+- **Memory string analysis** - searches process memory for cheat-related strings in UTF-8 and UTF-16.
+- **DLL analysis** - checks loaded modules for suspicious names, locations and digital signatures.
+- **Manual mapping detection** - identifies potential manually mapped PE images that are not listed as normal process modules.
+- **JVM argument analysis** - detects suspicious Java agents, modified boot classpaths and external mod loading.
+- **Custom signatures** - supports additional detection patterns through `signatures.txt`.
+- **Risk assessment** - calculates a risk score from 0 to 100 based on detected indicators.
+- **Report export** - copy scan results to clipboard or save them as a TXT report.
 
-# 
+## Installation
 
-# \### Download
+Download the latest release from the GitHub Releases section.
 
-# 
+1. Download `BMemoryScanner.exe`.
+2. Run the application.
+3. Accept the Windows UAC administrator prompt.
+4. Start Minecraft Java Edition before scanning.
+5. Press **Scan**.
 
-# Download `BServiceChecker.exe` from the \[Releases](https://github.com/boniec/BServiceChecker/releases) page and run it. Windows asks for Administrator rights on startup, because starting, stopping and reconfiguring services requires them.
+The application requires Administrator privileges to access protected process memory and inspect loaded modules.
 
-# 
+## Usage
 
-# \### Build from source
+### Main interface
 
-# 
+The scanner automatically searches for running Minecraft Java processes.
 
-# You don't need Visual Studio, `csc.exe` ships with Windows. Put `Program.cs` and `app.manifest` in one folder and run in CMD:
+Once a process is found, it performs several analysis stages:
 
-# 
+1. JVM command-line inspection.
+2. Loaded DLL and module analysis.
+3. Process memory region enumeration.
+4. Manual mapping detection.
+5. Cheat signature matching.
+6. Final risk assessment.
 
-# ```
+Results appear in the main window as they are detected.
 
-# C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe /target:winexe /platform:x64 /win32manifest:app.manifest /r:System.ServiceProcess.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll /out:BServiceChecker.exe Program.cs
+### Controls
 
-# ```
+| Button | Description |
+|---|---|
+| Scan again | Starts a new scan |
+| Stop | Stops the current scan |
+| Copy report | Copies the complete report to clipboard |
+| Save report | Saves the report to Desktop |
+| F5 | Starts a new scan |
+| Page Up / Page Down | Scrolls through findings |
 
-# 
+Reports are saved as:
 
-# The program is a single file, the interface is drawn in code and there are no extra dependencies.
+`Desktop\BMemoryScanReport.txt`
 
-# 
+## How It Works
 
-# \## Usage
+### Phase 1: Process Detection
 
-# 
+The scanner searches for running Java processes:
 
-# When the program starts, it scans all services automatically. Every row is revealed as soon as it has been checked.
+- `javaw.exe`
+- `java.exe`
 
-# 
+It analyzes process command lines to identify Minecraft instances using indicators such as:
 
-# \- Click the \*\*switch\*\* on a row to start or stop a service
+- `net.minecraft`
+- `fabric`
+- `forge`
+- `quilt`
+- `lwjgl`
+- `launchwrapper`
+- `--gameDir`
+- `--assetsDir`
 
-# \- Click the \*\*START\*\* chip on a row to cycle its start type
+If a Minecraft process cannot be identified, the scanner falls back to available `javaw.exe` processes.
 
-# \- Press \*\*F5\*\* or click \*\*Scan again\*\* to run the scan again
+### Phase 2: JVM Argument Analysis
 
-# \- \*\*PageUp / PageDown\*\* and the mouse wheel scroll the list
+Inspects the Java process command line and referenced argument files (`@argfile`).
 
-# 
+Detects:
 
-# Stopping a service and setting its start type to Disabled both ask for confirmation first.
+| Indicator | Description |
+|---|---|
+| `-javaagent` | Java agents attached to the JVM |
+| `-agentpath` | Native JVM agent libraries |
+| `-agentlib` | Native JVM agents |
+| `-Dfabric.addMods` | Mods loaded from external directories |
+| `-Xbootclasspath` | Modified Java boot classpath |
+| `-XX:+DisableAttachMechanism` | Disabled JVM attach mechanism |
+| `-noverify` | Disabled bytecode verification |
+| `-Xverify:none` | Disabled bytecode verification |
 
-# 
+Known launcher agents such as `theseus.jar`, `metadata.jar` and `newlaunch.jar` are treated as informational rather than suspicious.
 
-# To look around without touching the system, run it in demo mode with fake data:
+### Phase 3: Loaded Module Analysis
 
-# 
+Enumerates DLL modules loaded inside the Minecraft process.
 
-# ```
+Checks:
 
-# BServiceChecker.exe --demo
+- DLL filenames matching known cheat client signatures.
+- Missing DLL files that may have been deleted after loading.
+- Digital signature validity using Windows Trust Verification.
+- DLLs loaded from suspicious directories.
+- Modules outside Windows and Java installation directories.
 
-# ```
+Suspicious locations include:
 
-# 
+- `%TEMP%`
+- `Downloads`
+- `Desktop`
+- `Users\Public`
+- `ProgramData`
+- `OneDrive`
 
-# \## How It Works
+Common Minecraft native libraries and launcher dependencies are excluded through allowlisting.
 
-# 
+### Phase 4: Manual Mapping Detection
 
-# \### Scan
+Enumerates virtual memory regions using `VirtualQueryEx`.
+
+Searches for potential PE images that are stored outside normal image-backed memory.
 
-# 
+Checks:
 
-# For each service the program reads:
+- DOS header (`MZ`).
+- PE signature.
+- `SizeOfImage`.
+- Memory allocation boundaries.
+- Executable memory protection.
+- Whether the image is missing from the normal module list.
 
-# 
+Executable PE images found in private or mapped memory are classified as critical indicators.
 
-# \- \*\*Start type\*\* from the registry (`HKLM\\SYSTEM\\CurrentControlSet\\Services\\<name>`), including the delayed start flag
+### Phase 5: Memory Signature Scanning
 
-# \- \*\*Current state\*\* from the Service Control Manager
+Scans readable process memory for known cheat-related strings.
 
-# 
+The scanner uses the **Aho-Corasick multi-pattern matching algorithm** to efficiently search many signatures in a single pass.
 
-# A service whose registry key does not exist is shown as \*\*NOT INSTALLED\*\*. If the state can't be read, it is shown as \*\*NO ACCESS\*\*.
+Supported encodings:
 
-# 
+- UTF-8 / ASCII
+- UTF-16 LE
 
-# After the first scan the list refreshes in the background every 4 seconds, so you see changes while they happen.
+Memory is processed in 4 MB chunks, with matcher state preserved between consecutive chunks.
 
-# 
+Each detected signature stores:
 
-# \### Actions
+- Signature name.
+- Number of matches.
+- Memory address.
+- Memory region type.
+- Text preview.
+- Encoding information.
 
-# 
+### Built-in Detection Database
 
-# | Action | What it does |
+The scanner includes signatures for known Minecraft cheat clients and common modules.
 
-# |---|---|
+**Known clients:**
 
-# | Switch off | Stops the service together with its dependent services, then waits until it is stopped |
+- Doomsday Client
+- Vape
+- Meteor Client
+- LiquidBounce
+- Wurst
+- Aristois
+- Future
+- Novoline
+- Astolfo
+- Sigma
+- RusherHack
+- ThunderHack
+- 3arthh4ck
+- SalHack
+- KAMI Blue
+- Prestige Client
+- Argon Client
+- Krypton Client
+- Novoware
+- 198Macros
+- Asteria
+- Xenon
+- Hellion
+- Osiris
+- Cosmos
+- Sorus
+- Azura
 
-# | Switch on | Starts the service. If its start type is Disabled, it is set to Manual first |
+**Combat:**
 
-# | START chip | Cycles the start type: Automatic → Manual → Disabled → Automatic |
+- KillAura
+- AutoCrystal
+- AutoAnchor
+- TriggerBot
+- AimAssist
+- SilentAim
+- AutoHitCrystal
+- AutoDoubleHand
+- ShieldBreaker
+- AutoClicker
 
-# | Enable all | Starts every service that is currently stopped |
+**Player / Utility:**
 
-# | Copy report | Copies a plain text report of all services to the clipboard |
+- AutoTotem
+- AutoPot
+- AntiKnockback
+- FakeLag
+- PingSpoof
+- NoFall
+- Freecam
+- SelfDestruct
 
-# 
+**Other indicators:**
 
-# \### Status
+- ClickGUI
+- JNativeHook
+- ImGui
+- Phantom refmap
+- Known suspicious package names
 
-# 
+These patterns are heuristic indicators and are not all exclusive to cheat software.
 
-# | Status | Meaning |
+## Custom Signatures
 
-# |---|---|
+You can extend the built-in signature database using `signatures.txt` located next to the executable.
 
-# | RUNNING | The service is running (also while starting or continuing) |
+### Format
 
-# | STOPPED | The service is stopped |
+```text
+client|Example Client|exampleclient,example/client,example.client
+module|Example Module|examplemodule,example module
+```
 
-# | PAUSED | The service is paused |
+Each line contains:
 
-# | NOT INSTALLED | The service does not exist on this system |
+`type|name|pattern1,pattern2,pattern3`
 
-# | NO ACCESS | The state could not be read, usually missing Administrator rights |
+Supported types:
 
-# 
+- `client` - known cheat client signatures.
+- `module` - individual cheat module signatures.
 
-# \## Checked Services
+Lines starting with `#` are ignored.
 
-# 
+Patterns shorter than 4 characters are skipped.
 
-# Services marked \*\*KEY\*\* are the most important ones for activity traces and get a badge in the list.
+The scanner automatically supports slash/dot package variants.
 
-# 
+## Detection Severity
 
-# | Service | Name | What it keeps |
+Every finding receives one of four severity levels.
 
-# |---|---|---|
+| Severity | Description |
+|---|---|
+| INFO | Informational indicator, not necessarily suspicious |
+| REVIEW | Minor indicator requiring manual verification |
+| SUSPICIOUS | Potentially suspicious activity or module |
+| CRITICAL | Strong indicator of injection or a known cheat client |
 
-# | `SysMain` \*\*KEY\*\* | SysMain (Superfetch / Prefetch) | Prefetch files: what was launched and when |
+## Risk Score
 
-# | `PcaSvc` \*\*KEY\*\* | Program Compatibility Assistant | Traces of launched `.exe` and `.jar` programs |
+The scanner calculates an overall risk score from 0 to 100.
 
-# | `DPS` \*\*KEY\*\* | Diagnostic Policy Service | System diagnostics, supports collecting activity traces |
+| Finding | Score |
+|---|---:|
+| Critical indicator | +70 |
+| Additional critical indicator | +10 |
+| Suspicious indicator | +18 |
+| Review indicator | +6 |
 
-# | `DiagTrack` \*\*KEY\*\* | Connected User Experiences and Telemetry | Telemetry and diagnostics |
+The final score is capped at 100.
 
-# | `EventLog` \*\*KEY\*\* | Windows Event Log | Logons, startups and service changes (IDs 7036, 7040, 1102) |
+A confirmed known cheat client signature results in a **Cheat client detected** verdict.
 
-# | `bam` \*\*KEY\*\* | Background Activity Moderator | Last execution time of programs |
+Possible verdicts:
 
-# | `WdiServiceHost` | Diagnostic Service Host | Host for diagnostic services running in service context |
+- No indicators found
+- Review needed
+- Suspicious activity found
+- Injection indicators found
+- Cheat client detected
 
-# | `WdiSystemHost` | Diagnostic System Host | Host for diagnostic services running as SYSTEM |
+The score is a heuristic assessment, not a probability that the player is cheating.
 
-# | `WSearch` | Windows Search | File index, including hidden and recently deleted files |
+## Report Sections
 
-# | `VSS` | Volume Shadow Copy | Background copies, restore points, previous file versions |
+Each finding contains:
 
-# | `WinDefend` | Microsoft Defender Antivirus | Antivirus detections and protection history |
+- Severity level.
+- Detection category.
+- Finding title.
+- Description.
+- Evidence.
+- Associated process and PID.
 
-# | `SgrmBroker` | System Guard Runtime Monitor | Runtime system integrity monitoring |
+The report also includes:
 
-# | `DusmSvc` | Data Usage | Network usage statistics per application |
+- Computer name.
+- Scan timestamp.
+- Final verdict.
+- Risk score.
+- Total memory scanned.
+- Processes inspected.
 
-# 
+## Demo Mode
 
-# \## Overview Panel
+The application includes a demo mode for testing the interface and generating screenshots without scanning a real Minecraft process.
 
-# 
+Run:
 
-# The top panel summarizes the scan:
+```cmd
+BMemoryScanner.exe --demo
+```
 
-# 
+Generate a screenshot:
 
-# \- A ring with the percentage of services that are active (not counting ones that aren't installed)
+```cmd
+BMemoryScanner.exe --shot screenshot.png
+```
 
-# \- A verdict: \*\*All services are running\*\*, or the number of stopped services
+The demo uses simulated findings. It does not represent a real scan.
 
-# \- Counters for running, stopped and missing services
+## Self-Test
 
-# \- The time of the last read
+The project includes built-in tests for:
 
-# 
+- Signature database loading.
+- Case-insensitive matching.
+- UTF-8 and UTF-16 scanning.
+- Matches across memory chunk boundaries.
+- PE header detection.
+- JVM argument analysis.
+- Access token protection.
+- Verdict calculation.
 
-# The verdict turns red when a \*\*KEY\*\* service is stopped, and amber when only other services are stopped or can't be read.
+Run:
 
-# 
+```cmd
+BMemoryScanner.exe --selftest
+```
 
-# A stopped service alone is not proof of anything. Services can be stopped by the user, by updates, or by other software. Check \*\*when\*\* it was stopped in the Event Log (System log, event IDs `7036` and `7040`).
+## Requirements
 
-# 
+- Windows 10 / Windows 11
+- Administrator privileges
+- Minecraft Java Edition
+- .NET Framework compatible with the compiled WinForms application
+- 64-bit Windows recommended
 
-# \## Report
+## Privacy
 
-# 
+B Memory Scanner performs its analysis locally.
 
-# \*\*Copy report\*\* puts a text summary in the clipboard, ready to paste into a ticket or a chat:
+- No memory contents are uploaded.
+- No scan results are automatically transmitted.
+- No external detection API is required.
+- Custom signatures are read locally from `signatures.txt`.
+- Reports are saved locally or copied to the clipboard only when requested.
 
-# 
+**Important:** JVM command lines can contain sensitive launcher information. The scanner avoids including full command lines and access tokens in findings and reports.
 
-# ```
+## Limitations
 
-# B Service Checker - report 2026-12-15 23:30:00
+B Memory Scanner is a heuristic detection tool, not a guaranteed cheat detector.
 
-# Computer: PC-NAME
+- Unknown cheat clients may not be detected.
+- Stringless or heavily obfuscated cheats may evade signature scanning.
+- Kernel-level cheats are outside the scope of this scanner.
+- Some legitimate mods, overlays and Java agents may trigger false positives.
+- Manually mapped PE detection can identify legitimate software components.
+- Digital signatures alone do not determine whether a module is malicious.
+- Memory access may be restricted by Windows security features or other software.
 
-# 
+A clean scan does not guarantee that a Minecraft client is cheat-free.
 
-# \[ON ] SysMain          Running        Start: Automatic  (SysMain (Superfetch / Prefetch))
+Always manually verify suspicious findings before taking action.
 
-# \[OFF] DPS              Stopped        Start: Disabled   (Diagnostic Policy Service)
+## Disclaimer
 
-# \[N/A] SgrmBroker       Not installed  Start: -          (System Guard Runtime Monitor)
+This project is intended for educational purposes, Minecraft client integrity checks and defensive security research.
 
-# ```
+The scanner should not be used as the sole basis for player bans or disciplinary decisions.
 
-# 
+## Credits
 
-# \## Command Line
+Made by **boniec**
 
-# 
-
-# | Argument | Description |
-
-# |---|---|
-
-# | `--demo` | Uses fake service data, nothing in the system is read or changed |
-
-# | `--shot <file.png>` | Renders the window to a PNG file in demo mode and exits |
-
-# | `--scroll <pixels>` | Scroll position used together with `--shot` |
-
-# 
-
-# \## Requirements
-
-# 
-
-# \- Windows 10 / 11
-
-# \- .NET Framework 4.x (included in Windows 10 and 11)
-
-# \- Administrator rights to start, stop and reconfigure services
-
-# 
-
-# \## Privacy
-
-# 
-
-# The program works fully offline. Nothing is sent anywhere, and the only things it reads are service states and start types.
-
-# 
-
-# \## Limitations
-
-# 
-
-# The program shows the state of services, it does not detect cheats by itself. A stopped or disabled service is a hint, not proof, and a running one doesn't prove that nothing was removed. Always verify manually before taking action.
-
-# 
-
-# Stopping or disabling system services changes how Windows behaves. Use it carefully, especially on a computer you don't own.
-
-# 
-
-# Since the executable is not code signed, Windows SmartScreen or your antivirus may show a warning on the first run.
-
-# 
-
-# \## Contacts
-
-# 
-
-# Made by \*\*Boniec\*\*
-
-# 
-
-# Discord: bboniec
-
+Discord: **bboniec**
